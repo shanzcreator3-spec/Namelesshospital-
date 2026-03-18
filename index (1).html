@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>MDT NAMELESS HOSPITAL</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-database.js"></script>
+  <style>
+    body { font-family:'Segoe UI', sans-serif; margin:0; background:#f4f6f8; }
+    header { background:#1e40af; color:white; padding:20px; text-align:center; font-size:24px; font-weight:bold; }
+    .container { display:flex; flex-wrap:wrap; min-height:90vh; }
+    .sidebar { width:220px; background:#1e3a8a; color:white; padding:20px; flex-shrink:0; }
+    .sidebar h2 { font-size:18px; margin-bottom:15px; }
+    .sidebar input, .sidebar select { width:100%; padding:8px; margin-bottom:10px; border-radius:5px; border:1px solid #ccc; }
+    .sidebar button { width:100%; margin-bottom:10px; padding:10px; background:#3b82f6; border:none; color:white; cursor:pointer; border-radius:5px; }
+    .main { flex:1; padding:20px; display:grid; grid-template-columns:1fr 1fr; gap:20px; min-width:300px; }
+    .card { background:white; border-radius:10px; padding:15px; box-shadow:0 2px 8px rgba(0,0,0,0.1); max-height:500px; overflow:auto; }
+    h3 { margin-bottom:10px; color:#1e40af; }
+    ul { list-style:none; padding:0; margin:0; }
+    li { padding:5px 0; border-bottom:1px solid #eee; }
+    @media(max-width:768px){ .main { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+
+<header>MDT NAMELESS HOSPITAL</header>
+
+<div class="container">
+  <div class="sidebar">
+    <h2>Actions</h2>
+    <input type="text" id="name" placeholder="Nama">
+    <select id="role">
+      <option value="" disabled selected>Pilih Jabatan</option>
+      <option value="Paramedic">Paramedic</option>
+      <option value="Doctor Specialist">Doctor Specialist</option>
+      <option value="Head of EMS">Head of EMS</option>
+    </select>
+    <button onclick="onDuty()">On Duty</button>
+    <button onclick="offDuty()">Off Duty</button>
+  </div>
+
+  <div class="main">
+    <div class="card">
+      <h3>Attendance History</h3>
+      <ul id="historyList"></ul>
+    </div>
+    <div class="card">
+      <h3>Member List</h3>
+      <ul id="memberList"></ul>
+    </div>
+    <div class="card" style="grid-column:span 2;">
+      <h3>Gaji Mingguan</h3>
+      <ul id="salaryList"></ul>
+    </div>
+  </div>
+</div>
+
+<script>
+  // Firebase Config
+  const firebaseConfig = {
+    apiKey: "AIzaSyAKuFyh7tSj_8E5NM5TmIkhj_321WnBTPg",
+    authDomain: "namelesshospital-189df.firebaseapp.com",
+    databaseURL: "https://namelesshospital-189df-default-rtdb.asia-southeast1.firebasedatabase.app",
+    projectId: "namelesshospital-189df",
+    storageBucket: "namelesshospital-189df.firebasestorage.app",
+    messagingSenderId: "856832307774",
+    appId: "1:856832307774:web:71a739fccc97ba3a72d76f"
+  };
+  const app = firebase.initializeApp(firebaseConfig);
+  const db = firebase.database();
+
+  const roleRates = {
+    "Paramedic": 1000,
+    "Doctor Specialist": 1500,
+    "Head of EMS": 1800
+  };
+
+  // On Duty
+  function onDuty() {
+    const name = document.getElementById('name').value.trim();
+    const role = document.getElementById('role').value;
+    if(!name || !role){ alert("Isi nama dan pilih jabatan!"); return; }
+    const date = new Date().toISOString();
+    db.ref('attendance').push({
+      name, role, onDutyTime: date, offDutyTime: "", date: date.split('T')[0]
+    }).then(()=> updateMemberList(name, role));
+  }
+
+  // Off Duty
+  function offDuty() {
+    const name = document.getElementById('name').value.trim();
+    if(!name){ alert("Isi nama untuk Off Duty!"); return; }
+    db.ref('attendance').orderByChild('name').equalTo(name).limitToLast(1)
+      .once('value').then(snapshot=>{
+        snapshot.forEach(child=>child.ref.update({ offDutyTime: new Date().toISOString() }));
+      });
+  }
+
+  // Realtime Attendance History
+  db.ref('attendance').on('value', snapshot=>{
+    const historyList = document.getElementById('historyList');
+    historyList.innerHTML='';
+    snapshot.forEach(child=>{
+      const data = child.val();
+      const li=document.createElement('li');
+      li.innerText = `${data.name} (${data.role}) - On: ${new Date(data.onDutyTime).toLocaleString()}, Off: ${data.offDutyTime ? new Date(data.offDutyTime).toLocaleString() : 'Belum'}`;
+      historyList.appendChild(li);
+    });
+    updateSalary();
+  });
+
+  // Member List
+  function updateMemberList(name, role){
+    db.ref('users').orderByChild('name').equalTo(name).once('value').then(snapshot=>{
+      if(!snapshot.exists()){
+        const hourlyRate = roleRates[role] || 500;
+        db.ref('users').push({name, role, hourlyRate});
+      }
+    });
+  }
+  db.ref('users').on('value', snapshot=>{
+    const memberList = document.getElementById('memberList');
+    memberList.innerHTML='';
+    snapshot.forEach(child=>{
+      const user = child.val();
+      const li=document.createElement('li');
+      li.innerText = `${user.name} (${user.role})`;
+      memberList.appendChild(li);
+    });
+  });
+
+  // Gaji Mingguan
+  function updateSalary(){
+    const salaryList=document.getElementById('salaryList');
+    salaryList.innerHTML='';
+    db.ref('users').once('value').then(usersSnap=>{
+      usersSnap.forEach(userChild=>{
+        const user=userChild.val();
+        db.ref('attendance').orderByChild('name').equalTo(user.name).once('value').then(attSnap=>{
+          let totalHours=0;
+          attSnap.forEach(attChild=>{
+            const att=attChild.val();
+            if(att.offDutyTime) totalHours += (new Date(att.offDutyTime)-new Date(att.onDutyTime))/1000/3600;
+          });
+          const hourlyRate = roleRates[user.role] || 500;
+          const salary = totalHours * hourlyRate;
+          const li=document.createElement('li');
+          li.innerText = `${user.name} (${user.role}) - Gaji Mingguan: $${salary.toLocaleString()}`;
+          salaryList.appendChild(li);
+        });
+      });
+    });
+  }
+</script>
+
+</body>
+</html>
